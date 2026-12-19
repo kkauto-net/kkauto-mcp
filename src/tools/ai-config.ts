@@ -101,10 +101,21 @@ export const aiProviderSpec: ResourceSpec = {
     },
     'set-default': {
       title: 'Set default provider',
-      description: 'Make this provider the default for one model type (chat/image/decisions) or all enabled types.',
+      description: 'Make this provider the default for one model type (chat/image/decisions) or all enabled types, optionally setting the default model.',
       method: 'POST',
       path: '/api/v2/ai-providers/{id}/set-default',
-      input: { id: id('Provider id.'), model_type: defaultTarget.optional() },
+      input: {
+        id: id('Provider id.'),
+        model_type: defaultTarget.optional(),
+        model: z.string().optional().describe('Optional default model ID when setting a single model_type.'),
+      },
+    },
+    'fetch-models': {
+      title: 'Fetch provider models',
+      description: 'Discover and persist model lists (chat, vision, image, decisions, raw) for a saved DB or Builtin provider without resetting connection test state.',
+      method: 'POST',
+      path: '/api/v2/ai-providers/{id}/models',
+      input: { id: id('Provider id.') },
     },
     test: {
       title: 'Test provider',
