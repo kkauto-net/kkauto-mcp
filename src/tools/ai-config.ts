@@ -6,38 +6,48 @@ import { flag, id, limit, page, search, sortBy, sortOrder } from './schemas.js';
 import { registerResourceTools, type ResourceSpec } from './resource.js';
 
 /**
- * ai config: providers (text/image/discriminative pools), post assistants and
- * the Facebook AI manager configs.
+ * ai config: unified AI providers (1 credential, 3 model types: chat/image/decisions),
+ * post assistants and the Facebook AI manager configs.
  */
 
-const kind = z.enum(['text', 'image', 'discriminative']).describe('Provider pool.');
-const providerType = z.enum(['openai', 'gemini', 'claude', 'deepseek', 'minimax', 'custom']).describe('Provider API family.');
+const modelType = z.enum(['chat', 'image', 'decisions']).describe('Model capability type.');
+const modelTypeFilter = z.enum(['chat', 'image', 'decisions', 'all']).describe('Filter providers by enabled model type.');
+const defaultTarget = z.enum(['chat', 'image', 'decisions', 'all']).describe('Model type default flag to set (defaults to all enabled).');
+const providerType = z
+  .enum(['openai', 'minimax', 'gemini', 'claude', 'deepseek', 'typesafe', 'vllm_sr', 'custom'])
+  .describe('Provider API family.');
 
 const providerBody = {
   provider_type: providerType,
   name: z.string().min(2).max(150).describe('Display name.'),
   api_key: z.string().optional().describe('API key; encrypted on write.'),
   organization: z.string().optional().describe('Organization id, when the provider needs one.'),
-  api_url: z.string().url().optional().describe('Base API URL for custom providers.'),
-  extra_config: z.record(z.string(), z.unknown()).optional().describe('Provider-specific extras.'),
+  api_url: z.string().url().optional().describe('Base API URL (required for custom; optional override for decisions).'),
+  models_config: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe('Per-model-type configuration keyed by chat, image, and/or decisions.'),
+  extra_config: z.record(z.string(), z.unknown()).optional().describe('Provider-specific extras (optional legacy fallback).'),
   is_active: flag('Active flag.').optional(),
-  is_default: flag('Default-provider flag.').optional(),
+  is_default: flag('Default chat provider flag.').optional(),
+  is_default_image: flag('Default image provider flag.').optional(),
+  is_default_decisions: flag('Default decisions provider flag.').optional(),
   sort_order: z.number().int().optional().describe('Ordering.'),
 };
 
 export const aiProviderSpec: ResourceSpec = {
   name: 'manage_ai_provider',
   title: 'Manage AI providers',
-  description: 'kkAuto API v2 AI providers across the text, image and discriminative pools: CRUD, default, test, image preview and secret reveal.',
+  description: 'kkAuto API v2 unified AI providers (1 credential, 3 model types: chat/image/decisions): CRUD, per-type defaults, test, preview and secret reveal.',
   actions: {
     list: {
       title: 'List AI providers',
-      description: 'Providers of one pool with search/type/active filters.',
+      description: 'Unified providers with optional model_type/search/type/active filters.',
       method: 'GET',
       path: '/api/v2/ai-providers',
-      query: ['kind', 'page', 'limit', 'search', 'provider_type', 'is_active'],
+      query: ['model_type', 'page', 'limit', 'search', 'provider_type', 'is_active'],
       input: {
-        kind,
+        model_type: modelTypeFilter.optional(),
         page: page(),
         limit: limit(),
         search: search('Partial match on the provider name.'),
@@ -47,18 +57,18 @@ export const aiProviderSpec: ResourceSpec = {
     },
     get: {
       title: 'Get AI provider',
-      description: 'One provider of the selected pool.',
+      description: 'One unified AI provider by id.',
       method: 'GET',
       path: '/api/v2/ai-providers/{id}',
-      query: ['kind'],
-      input: { id: id('Provider id.'), kind },
+      query: ['model_type'],
+      input: { id: id('Provider id.'), model_type: modelType.optional() },
     },
     create: {
       title: 'Create AI provider',
-      description: 'Create a provider in the selected pool.',
+      description: 'Create a unified AI provider with one or more enabled model types (chat/image/decisions).',
       method: 'POST',
       path: '/api/v2/ai-providers',
-      input: { kind, ...providerBody },
+      input: providerBody,
     },
     update: {
       title: 'Update AI provider',
@@ -67,56 +77,60 @@ export const aiProviderSpec: ResourceSpec = {
       path: '/api/v2/ai-providers/{id}',
       input: {
         id: id('Provider id.'),
-        kind,
         provider_type: providerType.optional(),
         name: z.string().min(2).max(150).optional().describe('Display name.'),
         api_key: z.string().optional().describe('API key; encrypted on write.'),
         organization: z.string().optional().describe('Organization id.'),
         api_url: z.string().url().optional().describe('Base API URL.'),
+        models_config: z.record(z.string(), z.unknown()).optional().describe('Per-model-type configuration keyed by chat/image/decisions.'),
         extra_config: z.record(z.string(), z.unknown()).optional().describe('Provider-specific extras.'),
         is_active: flag('Active flag.').optional(),
-        is_default: flag('Default-provider flag.').optional(),
+        is_default: flag('Default chat provider flag.').optional(),
+        is_default_image: flag('Default image provider flag.').optional(),
+        is_default_decisions: flag('Default decisions provider flag.').optional(),
         sort_order: z.number().int().optional().describe('Ordering.'),
       },
     },
     delete: {
       title: 'Delete AI provider',
-      description: 'Delete one provider of the selected pool. Requires KK_MCP_ENABLE_DELETE.',
+      description: 'Delete one provider (blocked if it holds any default flag). Requires KK_MCP_ENABLE_DELETE.',
       method: 'DELETE',
       path: '/api/v2/ai-providers/{id}',
-      input: { id: id('Provider id.'), kind },
+      input: { id: id('Provider id.') },
       guard: 'delete',
     },
     'set-default': {
       title: 'Set default provider',
-      description: 'Make this provider the pool default.',
+      description: 'Make this provider the default for one model type (chat/image/decisions) or all enabled types.',
       method: 'POST',
       path: '/api/v2/ai-providers/{id}/set-default',
-      input: { id: id('Provider id.'), kind },
+      input: { id: id('Provider id.'), model_type: defaultTarget.optional() },
     },
     test: {
       title: 'Test provider',
-      description: 'Run a live connectivity test and record the result.',
+      description: 'Run a live connectivity test (auto-picks cheapest enabled model type when omitted) and record the result.',
       method: 'POST',
       path: '/api/v2/ai-providers/{id}/test',
-      input: { id: id('Provider id.'), kind },
+      input: { id: id('Provider id.'), model_type: modelType.optional() },
     },
     preview: {
-      title: 'Preview image provider',
-      description: 'Generate a preview image (kind=image only); mode=edit sends one local image.',
+      title: 'Preview provider (image or decisions)',
+      description: 'Run an image preview (mode=generate|edit) or a decisions preview (state + questions).',
       method: 'POST',
       path: '/api/v2/ai-providers/{id}/preview',
       body: 'form',
       filesField: 'image',
       input: {
         id: id('Provider id.'),
-        kind,
-        mode: z.enum(['generate', 'edit']).optional().describe('Text-to-image or image-to-image.'),
-        prompt: z.string().describe('Image prompt.'),
+        model_type: z.enum(['image', 'decisions']).optional().describe('Model type to preview (image or decisions).'),
+        mode: z.enum(['generate', 'edit']).optional().describe('Image mode: text-to-image or image-to-image.'),
+        prompt: z.string().optional().describe('Image prompt.'),
+        state: z.union([z.string(), z.record(z.string(), z.unknown())]).optional().describe('Decisions input state.'),
+        questions: z.union([z.string(), z.record(z.string(), z.unknown())]).optional().describe('Decisions typed questions map (or JSON string).'),
         model: z.string().optional().describe('Model override.'),
-        quality: z.string().optional().describe('Quality preset.'),
+        quality: z.string().optional().describe('Image quality preset.'),
         size: z.string().optional().describe('Image size.'),
-        aspect_ratio: z.string().optional().describe('Aspect ratio.'),
+        aspect_ratio: z.string().optional().describe('Image aspect ratio.'),
         media_files: z.array(z.string().min(1)).optional().describe('Local image files for mode=edit.'),
       },
     },
@@ -125,10 +139,9 @@ export const aiProviderSpec: ResourceSpec = {
       description: 'Return the plaintext api_key; requires apiv2.admin and is audited.',
       method: 'GET',
       path: '/api/v2/ai-providers/{id}/reveal-secret',
-      query: ['kind', 'field'],
+      query: ['field'],
       input: {
         id: id('Provider id.'),
-        kind,
         field: z.literal('api_key').describe('Secret field to reveal.'),
       },
     },
