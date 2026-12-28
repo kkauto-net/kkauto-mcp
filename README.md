@@ -1,6 +1,6 @@
 # kkAuto MCP Adapter
 
-`@kkauto/kkauto-mcp` connects MCP-compatible AI clients to kkAuto automation services at `https://kkauto.net`.
+`@kkauto/kkauto-mcp` connects MCP-compatible AI clients to kkZen / kkAuto automation services at `https://kkzen.com`.
 
 It runs as a local stdio MCP server and turns AI tool calls into authenticated kkAuto API v2 requests. Every permission-mapped API v2 family is exposed through one grouped tool, so an AI client can drive the whole system: accounts and fanpages, groups, posts, tasks and campaigns, hashtags and AI providers, source intake and workflows, media and commerce, proxies and the mobile farm, system administration, and the tenant configuration gateway.
 
